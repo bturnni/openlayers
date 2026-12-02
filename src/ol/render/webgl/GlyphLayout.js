@@ -13,6 +13,12 @@ const RTL_CHARS = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 /** @type {ReturnType<typeof bidiFactory>|null} */
 let bidiInstance = null;
 
+const ASCII_DIGITS = /[0-9]/g;
+const MAX_CACHED_LAYOUTS = 10000;
+
+/** @type {Map<string, Array<number>|null>} */
+const visualOrders = new Map();
+
 /**
  * Reorder a string from logical to visual order for display, so right-to-left
  * runs (Hebrew, Arabic) render in the correct direction. Left-to-right-only
@@ -24,6 +30,32 @@ function reorderForDisplay(text) {
   if (!RTL_CHARS.test(text)) {
     return text;
   }
+  // All ASCII digits share the bidi class EN, so strings that differ only in
+  // their digits (a label whose altitude changes) reorder identically.
+  const key = text.replace(ASCII_DIGITS, '0');
+  let order = visualOrders.get(key);
+  if (order === undefined) {
+    if (visualOrders.size >= MAX_CACHED_LAYOUTS) {
+      visualOrders.clear();
+    }
+    order = computeVisualOrder(key);
+    visualOrders.set(key, order);
+  }
+  if (order === null) {
+    return text;
+  }
+  let visual = '';
+  for (let i = 0; i < order.length; i++) {
+    visual += text[order[i]];
+  }
+  return visual;
+}
+
+/**
+ * @param {string} text Logical-order text.
+ * @return {Array<number>|null} Logical index of each visual position, or null when the order is unchanged.
+ */
+function computeVisualOrder(text) {
   try {
     if (!bidiInstance) {
       bidiInstance = bidiFactory();
@@ -31,19 +63,22 @@ function reorderForDisplay(text) {
     const levels = bidiInstance.getEmbeddingLevels(text);
     const flips = bidiInstance.getReorderSegments(text, levels);
     if (flips.length === 0) {
-      return text;
+      return null;
     }
-    const chars = text.split('');
+    const order = [];
+    for (let i = 0; i < text.length; i++) {
+      order.push(i);
+    }
     flips.forEach((range) => {
       const [start, end] = range;
-      const segment = chars.slice(start, end + 1).reverse();
+      const segment = order.slice(start, end + 1).reverse();
       for (let i = 0; i < segment.length; i++) {
-        chars[start + i] = segment[i];
+        order[start + i] = segment[i];
       }
     });
-    return chars.join('');
+    return order;
   } catch {
-    return text;
+    return null;
   }
 }
 

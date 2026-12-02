@@ -7,6 +7,15 @@ import {apply as applyTransform} from '../../transform.js';
 import layoutGlyphs from './GlyphLayout.js';
 
 /**
+ * The last layout laid out for each feature. Text buffers are rebuilt whenever
+ * any feature changes, while most labels keep their text, so a feature reuses
+ * its previous layout until its text changes. Keyed by feature so it never
+ * holds more than one layout per live feature.
+ * @type {WeakMap<import('../../Feature.js').FeatureLike, {atlas: import('./GlyphLayout.js').GlyphSource, text: string, layout: import('./GlyphLayout.js').GlyphLayoutResult}>}
+ */
+const lastLayouts = new WeakMap();
+
+/**
  * @param {Float32Array} renderInstructions Render instructions
  * @param {import('./VectorStyleRenderer.js').AttributeDefinitions} customAttributes Custom attributes
  * @param {import("./MixedGeometryBatch.js").GeometryBatchItem} batchEntry Batch item
@@ -313,7 +322,12 @@ export function generateTextRenderInstructions(
       }
     }
 
-    const layout = layoutGlyphs(text, atlas);
+    let last = lastLayouts.get(feature);
+    if (!last || last.text !== text || last.atlas !== atlas) {
+      last = {atlas, text, layout: layoutGlyphs(text, atlas)};
+      lastLayouts.set(feature, last);
+    }
+    const layout = last.layout;
     for (let g = 0; g < layout.glyphs.length; g++) {
       const glyph = layout.glyphs[g];
       out.push(

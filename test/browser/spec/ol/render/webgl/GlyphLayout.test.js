@@ -24,6 +24,28 @@ function makeStubAtlas() {
 }
 
 describe('ol/render/webgl/GlyphLayout', function () {
+  it('reorders labels that differ only in digits with their own digits', function () {
+    const atlas = makeStubAtlas();
+    atlas.getWidth = () => 100000;
+    atlas.addChar = (char) => ({
+      x: char.charCodeAt(0),
+      y: 0,
+      width: 10,
+      height: 20,
+      advance: 12,
+      top: 16,
+      left: 1,
+    });
+    const visual = (text) =>
+      layoutGlyphs(text, atlas)
+        .glyphs.map((g) =>
+          String.fromCharCode(Math.round(g.atlasUv[0] * 100000)),
+        )
+        .join('');
+    expect(visual('אב 12')).to.be('12 בא');
+    expect(visual('אב 34')).to.be('34 בא');
+  });
+
   it('returns one glyph per character', function () {
     const result = layoutGlyphs('ab', makeStubAtlas());
     expect(result.glyphs).to.have.length(2);
