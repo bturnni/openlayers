@@ -213,6 +213,9 @@ export function generateAttributesFromContext(context) {
       if (property.type === ColorType) {
         return packColor([...asArray(value || '#eee')]);
       }
+      if (property.type === SizeType && typeof value === 'number') {
+        return [value, value];
+      }
       if (typeof value === 'string') {
         return getStringNumberEquivalent(value);
       }

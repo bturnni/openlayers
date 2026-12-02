@@ -254,6 +254,12 @@ export class ShaderBuilder {
     this.textSizeExpression_ = '16.0';
 
     /**
+     * @type {string}
+     * @private
+     */
+    this.textOffsetExpression_ = 'vec2(0.0)';
+
+    /**
      * @type {Array<string>}
      * @private
      */
@@ -621,6 +627,17 @@ export class ShaderBuilder {
    */
   setTextSizeExpression(expression) {
     this.textSizeExpression_ = expression;
+    return this;
+  }
+
+  /**
+   * Sets an expression for the text offset in pixels (x right, y down, as for canvas text).
+   * This expression should evaluate to a `vec2` value.
+   * @param {string} expression Text offset expression
+   * @return {ShaderBuilder} the builder object
+   */
+  setTextOffsetExpression(expression) {
+    this.textOffsetExpression_ = expression;
     return this;
   }
 
@@ -1207,7 +1224,7 @@ void main(void) {
   float refSize = 128.0; // GlyphAtlas reference em size
   float sizeRatio = (${this.textSizeExpression_}) / refSize;
   vec2 local01 = a_localPosition * 0.5 + 0.5;
-  vec2 cornerPx = (a_glyphOffset + a_glyphSize * local01) * sizeRatio;
+  vec2 cornerPx = (a_glyphOffset + a_glyphSize * local01) * sizeRatio + (${this.textOffsetExpression_}) * vec2(1.0, -1.0);
   vec4 anchorClip = u_projectionMatrix * vec4(a_anchor, 0.0, 1.0);
   vec2 anchorScreen = floor(((anchorClip.xy / anchorClip.w) * 0.5 + 0.5) * u_viewportSizePx + 0.5);
   anchorClip.xy = (anchorScreen / u_viewportSizePx * 2.0 - 1.0) * anchorClip.w;

@@ -799,6 +799,12 @@ function parseTextProperties(style, builder, uniforms, context) {
     );
   }
 
+  if ('text-offset-x' in style || 'text-offset-y' in style) {
+    builder.setTextOffsetExpression(
+      `vec2(${expressionToGlsl(context, style['text-offset-x'] ?? 0, NumberType)}, ${expressionToGlsl(context, style['text-offset-y'] ?? 0, NumberType)})`,
+    );
+  }
+
   // Phase 1 only supports a literal `text-font` (CSS font shorthand) string,
   // not an expression; we extract the pixel size for the GPU and the
   // family/weight for the glyph atlas.

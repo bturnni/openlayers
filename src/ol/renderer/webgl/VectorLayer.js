@@ -411,11 +411,13 @@ class WebGLVectorLayerRenderer extends WebGLLayerRenderer {
     const extentChanged = !equals(this.previousExtent_, frameState.extent);
     const sourceChanged = this.sourceRevision_ < vectorSource.getRevision();
 
-    if (sourceChanged) {
+    // Source changes rebuild even mid-interaction, so live data keeps moving while panning;
+    // a build already in flight defers them, and its completion schedules another frame.
+    if (
+      this.ready &&
+      (sourceChanged || (viewNotMoving && extentChanged))
+    ) {
       this.sourceRevision_ = vectorSource.getRevision();
-    }
-
-    if (viewNotMoving && (extentChanged || sourceChanged)) {
       const projection = viewState.projection;
       const resolution = viewState.resolution;
 
@@ -559,7 +561,7 @@ class WebGLVectorLayerRenderer extends WebGLLayerRenderer {
      */
     const disposeBuffersOfType = (typeBuffers) => {
       for (const buffer of typeBuffers) {
-        if (buffer) {
+        if (buffer && this.helper) {
           this.helper.deleteBuffer(buffer);
         }
       }
@@ -592,7 +594,7 @@ class WebGLVectorLayerRenderer extends WebGLLayerRenderer {
       });
       this.sourceListenKeys_ = null;
     }
-    if (this.atlasTexture_) {
+    if (this.atlasTexture_ && this.helper) {
       this.helper.getGL().deleteTexture(this.atlasTexture_);
       this.atlasTexture_ = null;
     }
