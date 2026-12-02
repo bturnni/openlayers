@@ -107,6 +107,8 @@ export const AttributeType = {
  * @property {UniformValue} [value] Value
  * @property {UniformValue} [prevValue] The previous value.
  * @property {WebGLTexture} [texture] Texture
+ * @property {boolean} [ownsTexture] Whether this helper created `texture`.
+ * @property {boolean} [textureParamsSet] Whether `texture`'s parameters were set.
  * @private
  */
 
@@ -398,6 +400,15 @@ class WebGLHelper extends Disposable {
      * @type {Object<string, Object<string, WebGLUniformLocation>>}
      */
     this.uniformLocationsByProgram_ = {};
+
+    /**
+     * Last value uploaded by `applyUniforms` for each custom uniform, per program.
+     * Uniform values are program state, and `useProgram` re-applies every custom
+     * uniform for each render pass of each tile, so identical uploads are skipped.
+     * @private
+     * @type {Object<string, Object<string, number|Array<number>>>}
+     */
+    this.uniformValuesByProgram_ = {};
 
     /**
      * @private
@@ -875,11 +886,17 @@ class WebGLHelper extends Disposable {
         } else if (!uniform.texture) {
           uniform.prevValue = undefined;
           uniform.texture = gl.createTexture();
+          uniform.ownsTexture = true;
         }
         this.bindTexture(uniform.texture, textureSlot, uniform.name);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        // Texture parameters are texture state: a texture this helper created
+        // only needs them once. A texture passed in is set every time, as before.
+        if (!uniform.ownsTexture || !uniform.textureParamsSet) {
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          uniform.textureParamsSet = true;
+        }
 
         const imageReady =
           !(value instanceof HTMLImageElement) ||
@@ -901,11 +918,18 @@ class WebGLHelper extends Disposable {
         }
         textureSlot++;
       } else if (Array.isArray(value) && value.length === 6) {
-        this.setUniformMatrixValue(
-          uniform.name,
+        if (this.isUniformUnchanged_(uniform.name, value)) {
+          return;
+        }
+        gl.uniformMatrix4fv(
+          this.getUniformLocation(uniform.name),
+          false,
           fromTransform(this.tmpMat4_, value),
         );
       } else if (Array.isArray(value) && value.length <= 4) {
+        if (this.isUniformUnchanged_(uniform.name, value)) {
+          return;
+        }
         switch (value.length) {
           case 2:
             gl.uniform2f(
@@ -935,9 +959,62 @@ class WebGLHelper extends Disposable {
             return;
         }
       } else if (typeof value === 'number') {
+        if (this.isUniformUnchanged_(uniform.name, value)) {
+          return;
+        }
         gl.uniform1f(this.getUniformLocation(uniform.name), value);
       }
     });
+  }
+
+  /**
+   * Records `value` as the current program's value for a custom uniform.
+   * @param {string} name Uniform name.
+   * @param {number|Array<number>} value Value about to be uploaded.
+   * @return {boolean} Whether the current program already holds this value.
+   * @private
+   */
+  isUniformUnchanged_(name, value) {
+    const programUid = getUid(this.currentProgram_);
+    let values = this.uniformValuesByProgram_[programUid];
+    if (!values) {
+      values = {};
+      this.uniformValuesByProgram_[programUid] = values;
+    }
+    const previous = values[name];
+    if (typeof value === 'number') {
+      if (previous === value) {
+        return true;
+      }
+      values[name] = value;
+      return false;
+    }
+    if (Array.isArray(previous) && previous.length === value.length) {
+      let same = true;
+      for (let i = 0; i < value.length; i++) {
+        if (previous[i] !== value[i]) {
+          same = false;
+          break;
+        }
+      }
+      if (same) {
+        return true;
+      }
+    }
+    values[name] = value.slice();
+    return false;
+  }
+
+  /**
+   * A uniform set outside `applyUniforms` must be uploaded again next time.
+   * @param {string} name Uniform name.
+   * @private
+   */
+  forgetUniformValue_(name) {
+    const values = this.uniformValuesByProgram_[getUid(this.currentProgram_)];
+    if (values) {
+      delete values[name];
+    }
   }
 
   /**
@@ -1089,6 +1166,7 @@ class WebGLHelper extends Disposable {
    * @param {number} value Value
    */
   setUniformFloatValue(uniform, value) {
+    this.forgetUniformValue_(uniform);
     this.gl_.uniform1f(this.getUniformLocation(uniform), value);
   }
 
@@ -1098,6 +1176,7 @@ class WebGLHelper extends Disposable {
    * @param {Array<number>} value Array of length 4.
    */
   setUniformFloatVec2(uniform, value) {
+    this.forgetUniformValue_(uniform);
     this.gl_.uniform2fv(this.getUniformLocation(uniform), value);
   }
 
@@ -1107,6 +1186,7 @@ class WebGLHelper extends Disposable {
    * @param {Array<number>} value Array of length 4.
    */
   setUniformFloatVec4(uniform, value) {
+    this.forgetUniformValue_(uniform);
     this.gl_.uniform4fv(this.getUniformLocation(uniform), value);
   }
 
@@ -1116,6 +1196,7 @@ class WebGLHelper extends Disposable {
    * @param {Array<number>} value Matrix value
    */
   setUniformMatrixValue(uniform, value) {
+    this.forgetUniformValue_(uniform);
     this.gl_.uniformMatrix4fv(this.getUniformLocation(uniform), false, value);
   }
 
